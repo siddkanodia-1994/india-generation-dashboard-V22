@@ -29,6 +29,12 @@ on:
         default: "false"
         type: choice
         options: ["false", "true"]
+      force_price:
+        description: "Overwrite existing daily RTM prices with full-day values (fixes partial-day rows from the hourly job; set skip_existing=false)"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
 
   # Weekly auto-run: fills any new gaps
   schedule:
@@ -128,6 +134,9 @@ jobs:
           FORCE_FLAG=""
           if [ "${{ github.event.inputs.force_solar }}" = "true" ]; then
             FORCE_FLAG="--force-solar"
+          fi
+          if [ "${{ github.event.inputs.force_price }}" = "true" ]; then
+            FORCE_FLAG="$FORCE_FLAG --force-price"
           fi
           python backfill_iex.py \
             --market "${{ matrix.market }}" \
