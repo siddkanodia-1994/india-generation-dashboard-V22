@@ -589,8 +589,9 @@ def _extract_statewise(ws: "_SheetAdapter"):
       Column E (index 5) = Energy Met (MU)
 
     Skips rows that are regional subtotals/headers.
-    Returns (states_dict, h8_total) where h8_total is the All-India total from H8
-    (used both for validation here and stored in the CSV going forward).
+    Returns (states_dict, h8_total) where h8_total is the All-India Energy Met total
+    (column H of the "Energy Met" row; was H8 until Oct 2026). Used for validation
+    here and stored in the CSV's all_india_h8 column.
     """
     states = {}
     for r in range(21, 60):
@@ -613,7 +614,14 @@ def _extract_statewise(ws: "_SheetAdapter"):
             continue
         states[name] = round(mu, 2)
 
-    total_h8 = _cell_float(ws, 8, 8)
+    # All-India Energy Met (MU), column H of the row labelled "Energy Met".
+    # Historically this was always H8, but Grid India inserted a row above it in
+    # early Oct 2026, so H8 started holding Peak Shortage (MW) instead. Locate the
+    # row by its label (same lookup _parse_mop_e uses for supply.csv).
+    energy_row = _find_row(ws, "energy met")
+    total_h8 = _cell_float(ws, energy_row, 8) if energy_row else None
+    if energy_row is None:
+        print("[GRID-STATE] WARNING: 'Energy Met' row not found; All-India total left blank.")
 
     if not states:
         print("[GRID-STATE] WARNING: No statewise data extracted from rows 21–59.")
