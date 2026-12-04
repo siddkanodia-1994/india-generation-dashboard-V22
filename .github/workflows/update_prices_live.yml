@@ -1,11 +1,9 @@
 name: Live Prices Update (Hourly - Today)
 
 on:
-  schedule:
-    # Twice an hour, away from :00. GitHub drops many scheduled runs at the
-    # top of the hour under load (the old "0 * * * *" ran only 1-3 times a
-    # day), so we use off-peak minutes and two slots per hour.
-    - cron: "13,43 * * * *"
+  # Started hourly (at :15 IST) by an external cron-job.org job that calls
+  # GitHub's workflow_dispatch API. GitHub's own scheduler dropped most runs
+  # of this workflow, so there is deliberately no `schedule:` block here.
   workflow_dispatch:   # Allow manual trigger for testing
 
 concurrency:
