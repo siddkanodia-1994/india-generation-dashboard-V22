@@ -49,16 +49,20 @@ jobs:
           python scrape_iex_dam.py
         continue-on-error: true   # Don't block if IEX is unavailable
 
-      - name: Backfill RTM for yesterday + day-before (Export download)
+      - name: Backfill RTM for the last 3 IST days (Export download)
         run: |
-          YESTERDAY=$(python3 -c "from datetime import date, timedelta; print(date.today()-timedelta(1))")
-          DAY_BEFORE=$(python3 -c "from datetime import date, timedelta; print(date.today()-timedelta(2))")
+          # Dates in IST: the job fires at 00:30 IST, when the runner's UTC date
+          # is still the previous day, so date.today() would miss IST-yesterday.
+          # --force-price replaces partial-day averages left by the hourly job.
+          YESTERDAY=$(TZ=Asia/Kolkata python3 -c "from datetime import date, timedelta; print(date.today()-timedelta(1))")
+          START=$(TZ=Asia/Kolkata python3 -c "from datetime import date, timedelta; print(date.today()-timedelta(3))")
           cd scripts
           python backfill_iex.py \
             --market rtm \
-            --start-date "$DAY_BEFORE" \
+            --start-date "$START" \
             --end-date "$YESTERDAY" \
-            --force-solar
+            --force-solar \
+            --force-price
         continue-on-error: true
 
       - name: Upload debug screenshots

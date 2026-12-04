@@ -867,7 +867,8 @@ def backfill_dam(start: date, end: date) -> int:
     return len(missing)
 
 
-def backfill_rtm(start: date, end: date, force_solar: bool = False) -> int:
+def backfill_rtm(start: date, end: date, force_solar: bool = False,
+                 force_price: bool = False) -> int:
     """
     Backfill RTM data for [start, end].
 
@@ -876,6 +877,9 @@ def backfill_rtm(start: date, end: date, force_solar: bool = False) -> int:
       in the CSV but are missing those values (empty string or absent).
     - Never overwrites a cell that already has a value, unless
       force_solar=True which recalculates solar/nonsolar for all dates.
+    - force_price=True replaces the daily rtm_price of existing dates with the
+      full-day value. Needed because the hourly live job writes a partial-day
+      average for "today", which would otherwise never be corrected.
     """
     csv_path = CSV_PATHS["rtm"]
     rows     = _read_csv(csv_path)
@@ -893,11 +897,26 @@ def backfill_rtm(start: date, end: date, force_solar: bool = False) -> int:
             if force_solar or not sol or not nos:
                 needs_solar.add(d)
 
-    missing = {d: v for d, v in
-               scrape_daily_range(IEX_RTM_URL, start, end, "RTM").items()
-               if d not in existing}
+    daily   = scrape_daily_range(IEX_RTM_URL, start, end, "RTM")
+    missing = {d: v for d, v in daily.items() if d not in existing}
 
-    if not missing and not needs_solar:
+    # Replace partial-day prices on existing rows with the full-day value
+    price_fixed = 0
+    if force_price:
+        for row in rows:
+            if not row or row[0].strip().lower().startswith("date"):
+                continue
+            d = _parse_csv_date(row[0])
+            if d in daily and d in existing:
+                new_val = str(daily[d])
+                if len(row) < 2:
+                    row.append("")
+                if row[1].strip() != new_val:
+                    print(f"[RTM] {d}: rtm_price {row[1].strip() or '(blank)'} → {new_val}")
+                    row[1] = new_val
+                    price_fixed += 1
+
+    if not missing and not needs_solar and not price_fixed:
         print("[RTM] Nothing to backfill.")
         return 0
 
@@ -939,8 +958,9 @@ def backfill_rtm(start: date, end: date, force_solar: bool = False) -> int:
             updated_rows[i][3] = str(nos)
 
     _write_csv(csv_path, _merge_rows(updated_rows, new_rows))
-    print(f"[RTM] Added {len(missing)} new rows, filled solar/nonsolar for {filled} existing rows")
-    return len(missing) + filled
+    print(f"[RTM] Added {len(missing)} new rows, filled solar/nonsolar for {filled} "
+          f"existing rows, corrected rtm_price for {price_fixed} rows")
+    return len(missing) + filled + price_fixed
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
@@ -963,6 +983,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Overwrite existing solar/nonsolar values (use when hour definitions change)",
     )
+    parser.add_argument(
+        "--force-price",
+        action="store_true",
+        help="Overwrite existing daily RTM prices with the full-day value "
+             "(fixes partial-day values written by the hourly live job)",
+    )
     args = parser.parse_args()
 
     yesterday = date.today() - timedelta(days=1)
@@ -984,7 +1010,8 @@ if __name__ == "__main__":
     if args.market in ("dam", "both"):
         total += backfill_dam(start_date, end_date)
     if args.market in ("rtm", "both"):
-        total += backfill_rtm(start_date, end_date, force_solar=args.force_solar)
+        total += backfill_rtm(start_date, end_date, force_solar=args.force_solar,
+                              force_price=args.force_price)
 
     print(f"\nBackfill complete. Total rows added/fixed: {total}")
     sys.exit(0)

@@ -2,9 +2,15 @@ name: Live Prices Update (Hourly - Today)
 
 on:
   schedule:
-    # Every hour at :00 UTC (≈ every hour IST, offset by 30 min)
-    - cron: "0 * * * *"
+    # Twice an hour, away from :00. GitHub drops many scheduled runs at the
+    # top of the hour under load (the old "0 * * * *" ran only 1-3 times a
+    # day), so we use off-peak minutes and two slots per hour.
+    - cron: "13,43 * * * *"
   workflow_dispatch:   # Allow manual trigger for testing
+
+concurrency:
+  group: live-prices
+  cancel-in-progress: false
 
 jobs:
   live-prices:
