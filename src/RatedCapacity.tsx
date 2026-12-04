@@ -20,6 +20,7 @@ import {
  * - Uses localStorage keys:
  *    - ratedCapacity_installed
  *    - ratedCapacity_plf
+ *    - ratedCapacity_installed_month (CSV month the installed values came from)
  * - Reads initial installed capacities from /data/capacity.csv (latest row in monthly CSV)
  *   (and /data/Capacity.csv fallback if it exists)
  * - Reads historical monthly capacities from /data/capacity.csv (or /data/Capacity.csv fallback)
@@ -966,6 +967,16 @@ export default function RatedCapacity() {
   // ----------------------------
   const INSTALLED_KEY = "ratedCapacity_installed";
   const PLF_KEY = "ratedCapacity_plf";
+  // Month (MM/YYYY) of the capacity.csv row the saved installed values were seeded from.
+  const INSTALLED_MONTH_KEY = "ratedCapacity_installed_month";
+
+  const [installedMonth, setInstalledMonth] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(INSTALLED_MONTH_KEY);
+    } catch {
+      return null;
+    }
+  });
 
   const [installed, setInstalled] = useState<Record<SourceKey, number>>(() => {
     const base = Object.fromEntries(SOURCES.map((s) => [s, 0])) as Record<SourceKey, number>;
@@ -1033,7 +1044,21 @@ export default function RatedCapacity() {
         if (!candidates.length) throw new Error("No valid date/month rows");
 
         candidates.sort((a, b) => compareMonthKey(a.mk, b.mk));
+        const latestMonth = candidates[candidates.length - 1].mk;
         const latest = candidates[candidates.length - 1].row;
+
+        // Saved values (including manual edits) already belong to the latest CSV month: keep them.
+        let savedMonth: string | null = null;
+        try {
+          savedMonth = localStorage.getItem(INSTALLED_MONTH_KEY);
+        } catch {}
+        if (savedMonth === latestMonth) {
+          if (!cancelled) {
+            setCapacityCsvMissing(false);
+            setCapacityCsvMsg(null);
+          }
+          return;
+        }
 
         const next = { ...installed };
         let any = false;
@@ -1049,6 +1074,10 @@ export default function RatedCapacity() {
 
         if (!cancelled && any) {
           setInstalled(next);
+          setInstalledMonth(latestMonth);
+          try {
+            localStorage.setItem(INSTALLED_MONTH_KEY, latestMonth);
+          } catch {}
           setCapacityCsvMissing(false);
           setCapacityCsvMsg(null);
         }
@@ -1060,9 +1089,10 @@ export default function RatedCapacity() {
       }
     }
 
-    // Preserve existing behavior: if user already has non-zero local values, don't override
-    const hasNonZeroLocal = Object.values(installed).some((v) => Number(v) !== 0);
-    if (!hasNonZeroLocal) loadInstalledFromLatestRow();
+    // Always check capacity.csv. Saved values are only kept if they were seeded from the
+    // latest month in the CSV; when a newer month is published (or the saved values predate
+    // month tracking) the card refreshes to the latest row.
+    loadInstalledFromLatestRow();
 
     return () => {
       cancelled = true;
@@ -1339,7 +1369,9 @@ export default function RatedCapacity() {
 
                 <tbody>
                   <tr className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-bold text-slate-900">Capacity as on current date</td>
+                    <td className="px-3 py-2 font-bold text-slate-900">
+                      Capacity as on current date{installedMonth ? ` (${installedMonth})` : ""}
+                    </td>
                     {SOURCES.map((s) => (
                       <td key={s} className="px-3 py-2">
                         <input
