@@ -3,7 +3,8 @@ name: Update Generation Data (Grid India PSP + Coal PLF)
 on:
   schedule:
     # Run every 30 min from 9:00am–11:00am IST (3:30am–5:30am UTC)
-    # until PDF becomes available. Script exits 0 if data already present,
+    # until PDF becomes available (the local Mac job usually gets it first).
+    # Script exits 0 if data already present,
     # exits 2 if PDF not yet published (all subsequent retries are no-ops once done).
     - cron: "30 3 * * *"   # 9:00am IST
     - cron: "0 4 * * *"    # 9:30am IST
@@ -77,14 +78,23 @@ jobs:
       - name: PDF not yet available — retry or notify
         if: steps.scrape.outputs.exit_code == '2'
         run: |
-          HOUR=$(date -u +%H)
-          MIN=$(date -u +%M)
-          TOTAL_MIN=$((HOUR * 60 + MIN))
-          # Last cron fires at 5:30am UTC (11:00am IST). Any run at/after 5:15am UTC
-          # is the final attempt — fail the workflow so GitHub sends an email notification.
-          if [ "$TOTAL_MIN" -ge 315 ]; then
-            echo "::error::Grid India PSP data still missing after all retries (final window: 11:00am IST). Manual check required."
-            exit 1
-          else
-            echo "PSP PDF not yet published. Next cron run will retry."
+          # GitHub runners can't reach Grid India's API, so the local Mac job
+          # usually delivers this data. Only alert when it is genuinely late:
+          #   - it is past 12:00 IST (the 12:30 IST run is the final check;
+          #     GitHub sometimes starts scheduled runs hours late, and a run
+          #     after midnight IST is checking a day that isn't published yet)
+          #   - and main still has no row for yesterday (IST), e.g. pushed by
+          #     the Mac job after this run checked out.
+          IST_HOUR=$(TZ=Asia/Kolkata date +%-H)
+          if [ "$IST_HOUR" -lt 12 ]; then
+            echo "PSP data not published yet (IST hour $IST_HOUR). Next run will retry."
+            exit 0
           fi
+          YESTERDAY=$(TZ=Asia/Kolkata date -d yesterday +%d/%m/%y)
+          git fetch -q origin main
+          if git show "origin/main:public/data/supply.csv" | grep -q "^$YESTERDAY,"; then
+            echo "Data for $YESTERDAY is already on main (pushed by the local job). Nothing to do."
+            exit 0
+          fi
+          echo "::error::Grid India data for $YESTERDAY is still missing on main at $(TZ=Asia/Kolkata date +%H:%M) IST. Manual check required."
+          exit 1
